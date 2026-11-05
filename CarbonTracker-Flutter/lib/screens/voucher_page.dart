@@ -40,7 +40,7 @@ class _VoucherPageState extends State<VoucherPage> {
   @override
   void initState() {
     super.initState();
-    _futureWallet = _api.fetchWalletSummary(widget.userId);
+    _futureWallet = _api.fetchWalletSummary();
     _futureVouchers = _api.fetchVouchers();
   }
 
@@ -381,7 +381,7 @@ class _VoucherPageState extends State<VoucherPage> {
                         : () async {
                       try {
                         final redeemed =
-                        await _api.redeemVoucher(v.id, widget.userId);
+                        await _api.redeemVoucher(v.id);
 
                         // Lưu vào MyVoucher
                         final newVoucher = Voucher(
@@ -399,7 +399,7 @@ class _VoucherPageState extends State<VoucherPage> {
                         // load lại UI
                         setState(() {
                           _futureVouchers = _api.fetchVouchers();
-                          _futureWallet = _api.fetchWalletSummary(widget.userId);
+                          _futureWallet = _api.fetchWalletSummary();
                         });
 
                         ScaffoldMessenger.of(context)

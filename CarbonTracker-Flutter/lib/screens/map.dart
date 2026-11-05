@@ -557,10 +557,8 @@ class _TrackingMapScreenState extends State<MapScreen> {
                 // 👉 TRIP THẬT: lưu backend như cũ
                 try {
                   await _api.createTrip(
-                    userId: widget.userId,
                     distanceKm: distance,
                     transportModes: [_vehicle!],
-                    credits: credits,
                   );
 
                   _showTripCompletedDialog(context, credits, isDemo: false);

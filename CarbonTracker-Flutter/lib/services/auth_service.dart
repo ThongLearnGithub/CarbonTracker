@@ -91,7 +91,10 @@ class AuthService {
     }
   }
 
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() {
+    ApiService.clearSession();
+    return _auth.signOut();
+  }
 
   Future<LoginResult> completePendingEmailSignIn() async {
     final user = _auth.currentUser;

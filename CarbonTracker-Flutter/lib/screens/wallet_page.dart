@@ -27,7 +27,7 @@ class WalletPageState extends State<WalletPage> {
   }
 
   void _loadData() {
-    _futureWallet = _api.fetchWalletSummary(widget.userId);
+    _futureWallet = _api.fetchWalletSummary();
   }
 
   void reloadData() {
@@ -134,7 +134,7 @@ class WalletPageState extends State<WalletPage> {
                         ),
                       );
                       setState(() { // load lại wallet
-                        _futureWallet = _api.fetchWalletSummary(widget.userId);
+                        _futureWallet = _api.fetchWalletSummary();
                       });
                     },
                     icon: const Icon(Icons.card_giftcard),

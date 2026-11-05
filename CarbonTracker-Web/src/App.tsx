@@ -39,6 +39,7 @@ import {
 } from './auth'
 import {
   api,
+  ApiError,
   type HomeSummary,
   type Trip,
   type TripStats,
@@ -110,11 +111,11 @@ function App() {
     try {
       const [homeData, tripData, tripStats, walletData, voucherData] =
         await Promise.all([
-          api.get<HomeSummary>(`/homepage/summary?user_id=${session.user.id}`),
-          api.get<Trip[]>(`/trips?user_id=${session.user.id}`),
-          api.get<TripStats>(`/trips/stats?user_id=${session.user.id}`),
-          api.get<WalletSummary>(`/wallet/summary?user_id=${session.user.id}`),
-          api.get<Voucher[]>('/vouchers'),
+          api.get<HomeSummary>('/homepage/summary', session.apiToken),
+          api.get<Trip[]>('/trips', session.apiToken),
+          api.get<TripStats>('/trips/stats', session.apiToken),
+          api.get<WalletSummary>('/wallet/summary', session.apiToken),
+          api.get<Voucher[]>('/vouchers', session.apiToken),
         ])
       setHome(homeData)
       setTrips(tripData)
@@ -122,6 +123,13 @@ function App() {
       setWallet(walletData)
       setVouchers(voucherData)
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        // Backend token expired or was revoked: ask for a fresh sign-in.
+        sessionStorage.removeItem('carbon-web-session')
+        setSession(null)
+        setAuthMessage('Your session has expired. Please sign in again.')
+        return
+      }
       setPageError(messageFor(error))
     } finally {
       setLoading(false)
@@ -244,7 +252,7 @@ function App() {
     if (!session) return
     setSuccessMessage('')
     try {
-      await api.post(`/vouchers/${voucher.id}/redeem`, { user_id: session.user.id })
+      await api.post(`/vouchers/${voucher.id}/redeem`, {}, session.apiToken)
       setSuccessMessage(`${voucher.title} redeemed successfully.`)
       await loadData()
     } catch (error) {
@@ -256,12 +264,7 @@ function App() {
     if (!session) return
     const today = new Date()
     const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-    await api.post('/trips', {
-      user_id: session.user.id,
-      date,
-      distance_km: distance,
-      transport_modes: [mode],
-    })
+    await api.post('/trips', { date, distance_km: distance, transport_modes: [mode] }, session.apiToken)
     setTripDialogOpen(false)
     setSuccessMessage('Trip saved. Your dashboard has been updated.')
     await loadData()

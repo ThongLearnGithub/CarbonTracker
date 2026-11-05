@@ -28,8 +28,8 @@ class TripHistoryPageState extends State<TripHistoryPage> {
   }
 
   void _loadData() {
-    _futureTrips = _api.fetchTrips(widget.userId);
-    _futureStats = _api.fetchTripStats(widget.userId);
+    _futureTrips = _api.fetchTrips();
+    _futureStats = _api.fetchTripStats();
   }
 
   void reloadData() {

@@ -15,7 +15,8 @@ From `Carbon Tracker Project`:
 ```powershell
 cd carbon_backend
 .\.venv\Scripts\Activate.ps1
-uvicorn main:app --reload --host 0.0.0.0
+alembic upgrade head
+uvicorn app.main:app --reload --host 0.0.0.0
 ```
 
 In a second terminal:

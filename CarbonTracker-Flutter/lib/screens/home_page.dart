@@ -33,9 +33,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<_HomeData> _loadData() async {
-    final home = await _api.fetchHomePageSummary(widget.userId);
-    final wallet = await _api.fetchWalletSummary(widget.userId);
-    final stats = await _api.fetchTripStats(widget.userId);
+    final home = await _api.fetchHomePageSummary();
+    final wallet = await _api.fetchWalletSummary();
+    final stats = await _api.fetchTripStats();
 
     return _HomeData(home: home, wallet: wallet, stats: stats);
   }

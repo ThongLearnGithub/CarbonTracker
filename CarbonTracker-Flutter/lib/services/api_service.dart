@@ -16,11 +16,28 @@ import '../models/api_wallet.dart';
 class ApiService {
   static final String _baseUrl = getBaseUrl();
 
+  /// Backend access token from the last successful login. The backend identifies
+  /// the user from this token, so user-specific calls need no user id.
+  static String? _accessToken;
+
+  static void clearSession() => _accessToken = null;
+
+  Map<String, String> _headers({bool json = false}) => {
+        if (json) 'Content-Type': 'application/json',
+        if (_accessToken != null) 'Authorization': 'Bearer $_accessToken',
+      };
+
+  LoginResult _storeSession(http.Response response) {
+    final result = LoginResult.fromJson(jsonDecode(response.body));
+    _accessToken = result.accessToken;
+    return result;
+  }
+
   Future<LoginResult> login(String email, String password) async {
     final url = Uri.parse('$_baseUrl/auth/login');
     final response = await http.post(
       url,
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers(json: true),
       body: jsonEncode({
         'email': email,
         'password': password,
@@ -28,8 +45,7 @@ class ApiService {
     );
 
     if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return LoginResult.fromJson(data);
+      return _storeSession(response);
     } else {
       throw Exception(response.body);
     }
@@ -39,12 +55,12 @@ class ApiService {
     final url = Uri.parse('$_baseUrl/auth/firebase');
     final response = await http.post(
       url,
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers(json: true),
       body: jsonEncode({'id_token': idToken}),
     );
 
     if (response.statusCode == 200) {
-      return LoginResult.fromJson(jsonDecode(response.body));
+      return _storeSession(response);
     }
     throw Exception('Firebase account sync failed: ${response.body}');
   }
@@ -57,7 +73,7 @@ class ApiService {
     final url = Uri.parse('$_baseUrl/auth/signup');
     final response = await http.post(
       url,
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers(json: true),
       body: jsonEncode({
         'full_name': name,
         'email': email,
@@ -70,9 +86,9 @@ class ApiService {
     }
   }
 
-  Future<HomePageSummary> fetchHomePageSummary(int userId) async {
-    final url = Uri.parse('$_baseUrl/homepage/summary?user_id=$userId');
-    final response = await http.get(url);
+  Future<HomePageSummary> fetchHomePageSummary() async {
+    final url = Uri.parse('$_baseUrl/homepage/summary');
+    final response = await http.get(url, headers: _headers());
 
     if (response.statusCode == 200) {
       return HomePageSummary.fromJson(jsonDecode(response.body));
@@ -83,7 +99,7 @@ class ApiService {
 
   Future<List<ApiVoucher>> fetchVouchers() async {
     final url = Uri.parse('$_baseUrl/vouchers');
-    final response = await http.get(url);
+    final response = await http.get(url, headers: _headers());
 
     if (response.statusCode == 200) {
       final List<dynamic> data = jsonDecode(response.body);
@@ -93,13 +109,9 @@ class ApiService {
     }
   }
 
-  Future<ApiVoucher> redeemVoucher(int voucherId, int userId) async {
+  Future<ApiVoucher> redeemVoucher(int voucherId) async {
     final url = Uri.parse('$_baseUrl/vouchers/$voucherId/redeem');
-    final response = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'user_id': userId}),
-    );
+    final response = await http.post(url, headers: _headers());
 
     if (response.statusCode == 200) {
       return ApiVoucher.fromJson(jsonDecode(response.body));
@@ -108,11 +120,10 @@ class ApiService {
     }
   }
 
+  /// The backend computes the credits from the distance and transport modes.
   Future<ApiTrip> createTrip({
-    required int userId,
     required double distanceKm,
     required List<String> transportModes,
-    required int credits,
   }) async {
     final today = DateTime.now();
     final formattedDate =
@@ -121,13 +132,11 @@ class ApiService {
     final url = Uri.parse('$_baseUrl/trips');
     final response = await http.post(
       url,
-      headers: {'Content-Type': 'application/json'},
+      headers: _headers(json: true),
       body: jsonEncode({
-        'user_id': userId,
         'date': formattedDate,
         'distance_km': distanceKm,
         'transport_modes': transportModes,
-        'credits': credits,
       }),
     );
 
@@ -138,9 +147,9 @@ class ApiService {
     }
   }
 
-  Future<List<ApiTrip>> fetchTrips(int userId) async {
-    final url = Uri.parse('$_baseUrl/trips?user_id=$userId');
-    final response = await http.get(url);
+  Future<List<ApiTrip>> fetchTrips() async {
+    final url = Uri.parse('$_baseUrl/trips');
+    final response = await http.get(url, headers: _headers());
 
     if (response.statusCode == 200) {
       final List<dynamic> data = jsonDecode(response.body);
@@ -150,9 +159,9 @@ class ApiService {
     }
   }
 
-  Future<TripStats> fetchTripStats(int userId) async {
-    final url = Uri.parse('$_baseUrl/trips/stats?user_id=$userId');
-    final response = await http.get(url);
+  Future<TripStats> fetchTripStats() async {
+    final url = Uri.parse('$_baseUrl/trips/stats');
+    final response = await http.get(url, headers: _headers());
 
     if (response.statusCode == 200) {
       return TripStats.fromJson(jsonDecode(response.body));
@@ -161,9 +170,9 @@ class ApiService {
     }
   }
 
-  Future<ApiWalletSummary> fetchWalletSummary(int userId) async {
-    final url = Uri.parse('$_baseUrl/wallet/summary?user_id=$userId');
-    final response = await http.get(url);
+  Future<ApiWalletSummary> fetchWalletSummary() async {
+    final url = Uri.parse('$_baseUrl/wallet/summary');
+    final response = await http.get(url, headers: _headers());
 
     if (response.statusCode != 200) {
       throw Exception('Failed to load wallet summary: ${response.body}');

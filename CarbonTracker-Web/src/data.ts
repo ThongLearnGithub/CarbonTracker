@@ -11,14 +11,19 @@ export class ApiError extends Error {
   }
 }
 
+// The backend identifies the user from the bearer token, so user-specific paths take no user_id.
+function authHeaders(token?: string): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 export const api = {
-  async get<T>(path: string): Promise<T> {
-    return request<T>(path, { method: 'GET' })
+  async get<T>(path: string, token?: string): Promise<T> {
+    return request<T>(path, { method: 'GET', headers: authHeaders(token) })
   },
-  async post<T>(path: string, body: unknown): Promise<T> {
+  async post<T>(path: string, body: unknown, token?: string): Promise<T> {
     return request<T>(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
       body: JSON.stringify(body),
     })
   },
