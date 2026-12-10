@@ -2,6 +2,7 @@ import os
 
 # Must be set before the app (and its settings/engine) is imported; tests never touch the real database.
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["AUTO_MIGRATE"] = "false"  # tests build their schema with create_all
 
 from collections.abc import Iterator  # noqa: E402
 

@@ -6,6 +6,7 @@ from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2.id_token import verify_firebase_token
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -37,7 +38,17 @@ def signup(db: Session, data: UserSignup) -> User:
         role=Role.user,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:  # another request registered the same email in the meantime
+        db.rollback()
+        raise ConflictError("Email already registered") from error
+    return user
+
+
+def ensure_active(user: User) -> User:
+    if not user.is_active:
+        raise PermissionDeniedError("This account has been disabled. Please contact support.")
     return user
 
 
@@ -45,7 +56,7 @@ def authenticate(db: Session, email: str, password: str) -> User:
     user = find_user_by_email(db, email)
     if user is None or not verify_password(password, user.hashed_password):
         raise AuthenticationError("Invalid email or password")
-    return user
+    return ensure_active(user)
 
 
 def _firebase_failure_reason(error: Exception) -> str:
@@ -94,8 +105,14 @@ def get_or_create_firebase_user(db: Session, id_token: str, settings: Settings) 
             role=Role.user,
         )
         db.add(user)
-        db.flush()
-    return user
+        try:
+            db.flush()
+        except IntegrityError:  # created by a concurrent sign-in with the same account
+            db.rollback()
+            user = find_user_by_email(db, email)
+            if user is None:
+                raise
+    return ensure_active(user)
 
 
 def issue_access_token(db: Session, user: User, settings: Settings) -> tuple[str, datetime]:
@@ -103,7 +120,8 @@ def issue_access_token(db: Session, user: User, settings: Settings) -> tuple[str
     expires_at = now + timedelta(days=settings.access_token_ttl_days)
     token = generate_access_token()
 
-    db.execute(delete(AccessToken).where(AccessToken.user_id == user.id, AccessToken.expires_at <= now))
+    # Housekeeping: drop every expired token, not only this user's, so the table does not grow forever.
+    db.execute(delete(AccessToken).where(AccessToken.expires_at <= now))
     db.add(AccessToken(token_hash=hash_access_token(token), user_id=user.id, created_at=now, expires_at=expires_at))
     db.commit()
     return token, expires_at
@@ -117,7 +135,7 @@ def get_user_by_token(db: Session, token: str) -> User:
     )
     if user is None:
         raise AuthenticationError("Invalid or expired token")
-    return user
+    return ensure_active(user)
 
 
 def revoke_access_token(db: Session, token: str) -> None:

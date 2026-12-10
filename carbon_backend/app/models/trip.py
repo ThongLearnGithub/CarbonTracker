@@ -42,6 +42,9 @@ class Trip(Base):
     # Comma-separated modes in the order they were logged; `transport_modes` below is the list view.
     transport_modes_csv: Mapped[str] = mapped_column("transport_modes", String)
     credits: Mapped[int]
+    # CO2 totals accumulated when each leg is logged. NULL on rows created before migration 0003.
+    co2_emitted_kg: Mapped[float | None] = mapped_column(Float)
+    co2_saved_kg: Mapped[float | None] = mapped_column(Float)
 
     user: Mapped[User] = relationship(back_populates="trips")
     wallet_entries: Mapped[list[CreditWalletEntry]] = relationship(back_populates="trip", cascade="all, delete-orphan")
@@ -49,6 +52,7 @@ class Trip(Base):
 
     @property
     def transport_modes(self) -> list[str]:
-        if self.emission_factors:
-            return [factor.mode for factor in self.emission_factors]
-        return self.transport_modes_csv.split(",") if self.transport_modes_csv else []
+        # The CSV column holds every logged mode in order, including modes without a stored factor row.
+        if self.transport_modes_csv:
+            return self.transport_modes_csv.split(",")
+        return [factor.mode for factor in self.emission_factors]

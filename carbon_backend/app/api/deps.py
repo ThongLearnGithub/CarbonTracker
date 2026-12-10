@@ -5,7 +5,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AuthenticationError
+from app.core.enums import Role
+from app.core.exceptions import AuthenticationError, PermissionDeniedError
 from app.db.session import get_db
 from app.models import User
 from app.services import auth_service
@@ -34,6 +35,31 @@ def get_current_user(db: SessionDep, token: BearerTokenDep) -> User:
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_optional_user(
+    db: SessionDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> User | None:
+    """The signed-in user for public endpoints that personalise their answer; anonymous on a missing/bad token."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    try:
+        return auth_service.get_user_by_token(db, credentials.credentials)
+    except (AuthenticationError, PermissionDeniedError):
+        return None
+
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+
+
+def get_admin_user(user: CurrentUser) -> User:
+    if user.role != Role.admin:
+        raise PermissionDeniedError("Administrator access required")
+    return user
+
+
+AdminUser = Annotated[User, Depends(get_admin_user)]
 
 
 def get_routing_engine(request: Request) -> RoutingEngine:

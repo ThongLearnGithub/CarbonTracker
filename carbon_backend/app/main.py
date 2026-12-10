@@ -1,21 +1,29 @@
 from contextlib import asynccontextmanager
 
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import SessionDep
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
+from app.db.migrations import upgrade_to_head
 from app.middleware.request_logging import RequestLoggingMiddleware
 from routing.service import RoutingEngine
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Apply pending migrations first (does nothing when the schema is already current).
+    if get_settings().auto_migrate:
+        upgrade_to_head()
     # Load the routing graph and weights once (~2 s) before serving the first request.
     app.state.routing_engine = RoutingEngine()
     yield
@@ -53,7 +61,11 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["meta"])
     def health(db: SessionDep):
-        db.execute(text("SELECT 1"))
+        try:
+            db.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Health check: database unavailable")
+            return JSONResponse(status_code=503, content={"status": "error", "detail": "Database unavailable"})
         return {"status": "ok"}
 
     return app

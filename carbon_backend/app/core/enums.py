@@ -16,3 +16,4 @@ class VoucherStatus(StrEnum):
 class WalletEntryKind(StrEnum):
     trip_earned = "trip_earned"
     voucher_redeemed = "voucher_redeemed"
+    admin_adjustment = "admin_adjustment"

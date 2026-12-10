@@ -16,7 +16,7 @@ from app.core.enums import Role, VoucherStatus
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
-from app.models import CreditWalletEntry, EmissionFactor, Trip, User, Voucher
+from app.models import CreditWalletEntry, EmissionFactor, Merchant, Trip, User, Voucher
 from app.services.carbon_metrics import DEFAULT_EMISSION_FACTORS
 
 DEMO_PASSWORD = "123"  # demo accounts only
@@ -26,6 +26,12 @@ MOCK_USERS = [
     {"email": "duy@gmail.com", "full_name": "Duy Admin", "role": Role.admin},
     {"email": "khanh@gmail.com", "full_name": "Coffee Shop Merchant", "role": Role.merchant},
 ]
+
+MOCK_MERCHANTS = [
+    {"code": "CF001", "name": "Green Bean Coffee", "contact": "khanh@gmail.com", "address": "District 1, Ho Chi Minh City"},
+]
+# voucher title -> merchant code
+MOCK_VOUCHER_MERCHANTS = {"50% Off Coffee": "CF001"}
 
 MOCK_VOUCHERS = [
     {"title": "50% Off Coffee", "description": "Apply at partner coffee shops in city center.", "credits": 500, "category": "shopping", "rating": 4.8, "availability": "2 days left"},
@@ -68,10 +74,19 @@ def seed(db: Session) -> None:
         if db.scalar(select(User).where(func.lower(User.email) == data["email"])) is None:
             db.add(User(**data, hashed_password=hash_password(DEMO_PASSWORD)))
 
+    for data in MOCK_MERCHANTS:
+        if db.scalar(select(Merchant).where(Merchant.code == data["code"])) is None:
+            db.add(Merchant(**data))
+    db.flush()
+
     for data in MOCK_VOUCHERS:
         if db.scalar(select(Voucher).where(Voucher.title == data["title"])) is None:
             db.add(Voucher(**data, status=VoucherStatus.pending))
     db.flush()
+    for title, code in MOCK_VOUCHER_MERCHANTS.items():
+        voucher = db.scalar(select(Voucher).where(Voucher.title == title))
+        if voucher is not None and voucher.merchant_id is None:
+            voucher.merchant_id = db.scalar(select(Merchant.id).where(Merchant.code == code))
 
     # IDs are left to the database, so its sequences stay in step and later inserts don't collide.
     factors = {factor.mode: factor for factor in db.scalars(select(EmissionFactor))}

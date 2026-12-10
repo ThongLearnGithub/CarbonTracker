@@ -18,6 +18,9 @@ DEFAULT_EMISSION_FACTORS = {
     "E-Car": 0.07,
 }
 
+# Private fossil-fuel vehicles are what the baseline stands for, so they never earn savings or credits.
+NO_SAVINGS_MODES = frozenset({"Petrol Car", "Petrol Motorbike"})
+
 MODE_ALIASES = {
     "Bus": "Petrol Bus",
     "Car": "Petrol Car",
@@ -60,6 +63,8 @@ def calculate_trip_metrics(
     for mode in transport_modes:
         factor = emission_factor_for_mode(mode, configured_factors)
         co2_emitted_kg += factor * distance_per_mode
+        if MODE_ALIASES.get(mode, mode) in NO_SAVINGS_MODES:
+            continue
         co2_saved_kg += max(
             0.0,
             BASELINE_EMISSION_FACTOR_KG_PER_KM - factor,

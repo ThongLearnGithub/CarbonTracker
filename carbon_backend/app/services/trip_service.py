@@ -16,13 +16,20 @@ WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 MONTHS_IN_STATS = 6
 
+# Anti-abuse limits for self-reported trips.
+MAX_BACKDATE_DAYS = 7  # trips can be logged up to a week late
+MAX_DAILY_DISTANCE_KM = 300.0  # all legs of one day together
+MAX_SINGLE_MODE_KM = {"Walking": 60.0, "Bicycle": 200.0}  # per submission, when it is the only mode
+
 
 def emission_factor_map(db: Session) -> dict[str, float]:
     return {factor.mode: factor.factor for factor in db.scalars(select(EmissionFactor))}
 
 
 def trip_co2_kg(trip: Trip, factors: dict[str, float]) -> tuple[float, float]:
-    """(emitted, saved) for a stored trip, using the same formula as at logging time."""
+    """(emitted, saved) for a stored trip: the totals stored at logging time, or a recomputation for old rows."""
+    if trip.co2_emitted_kg is not None and trip.co2_saved_kg is not None:
+        return trip.co2_emitted_kg, trip.co2_saved_kg
     if not trip.transport_modes:
         return 0.0, 0.0
     emitted, saved, _credits = calculate_trip_metrics(trip.distance_km, trip.transport_modes, factors)
@@ -58,6 +65,7 @@ def log_trip(db: Session, user: User, data: TripCreate) -> TripCreated:
         distance_km = filter_gps_route(data.gps_points, data.transport_modes[0])
     else:
         distance_km = data.distance_km
+    _validate_trip(data, distance_km)
 
     factors = emission_factor_map(db)
     try:
@@ -74,9 +82,16 @@ def log_trip(db: Session, user: User, data: TripCreate) -> TripCreated:
     if trip is None:
         trip = Trip(user_id=user.id, date=data.date, distance_km=0.0, transport_modes_csv="", credits=0)
         db.add(trip)
+    elif trip.distance_km + distance_km > MAX_DAILY_DISTANCE_KM:
+        raise InvalidInputError(f"Daily distance limit reached ({MAX_DAILY_DISTANCE_KM:g} km per day).")
 
+    if trip.co2_emitted_kg is None or trip.co2_saved_kg is None:
+        # Row from before CO2 was stored: start from a recomputation of what it already holds.
+        trip.co2_emitted_kg, trip.co2_saved_kg = trip_co2_kg(trip, factors) if trip.distance_km else (0.0, 0.0)
     trip.distance_km += distance_km
     trip.credits += credits_earned
+    trip.co2_emitted_kg += co2_emitted
+    trip.co2_saved_kg += co2_saved
     modes = trip.transport_modes_csv.split(",") if trip.transport_modes_csv else []
     linked = {factor.mode for factor in trip.emission_factors}
     factor_rows = {row.mode: row for row in db.scalars(select(EmissionFactor).where(EmissionFactor.mode.in_(data.transport_modes)))}
@@ -111,6 +126,23 @@ def log_trip(db: Session, user: User, data: TripCreate) -> TripCreated:
         co2_emitted_kg=round(co2_emitted, 4),
         co2_saved_kg=round(co2_saved, 4),
     )
+
+
+def _validate_trip(data: TripCreate, distance_km: float) -> None:
+    today = date.today()
+    # One day of tolerance for clients in a timezone ahead of the server.
+    if data.date > today + timedelta(days=1):
+        raise InvalidInputError("Trips cannot be logged for a future date.")
+    if data.date < today - timedelta(days=MAX_BACKDATE_DAYS):
+        raise InvalidInputError(f"Trips can only be logged up to {MAX_BACKDATE_DAYS} days late.")
+    if distance_km <= 0:
+        raise InvalidInputError("No movement was recorded for this trip.")
+    if distance_km > MAX_DAILY_DISTANCE_KM:
+        raise InvalidInputError(f"Daily distance limit reached ({MAX_DAILY_DISTANCE_KM:g} km per day).")
+    if len(data.transport_modes) == 1:
+        limit = MAX_SINGLE_MODE_KM.get(data.transport_modes[0])
+        if limit is not None and distance_km > limit:
+            raise InvalidInputError(f"{data.transport_modes[0]} trips are limited to {limit:g} km.")
 
 
 def _empty_bucket() -> dict[str, int]:

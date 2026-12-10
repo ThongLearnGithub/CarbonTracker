@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     database_url: str
     firebase_project_id: str = "carbon-tracker-622b1"
     access_token_ttl_days: int = Field(default=7, ge=1)
+    # Run `alembic upgrade head` when the API starts. Set AUTO_MIGRATE=false to manage migrations by hand.
+    auto_migrate: bool = True
 
     # Exact origins, e.g. CORS_ORIGINS='["https://carbon.example.com"]'.
     cors_origins: list[str] = []
