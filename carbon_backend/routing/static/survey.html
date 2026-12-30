@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Tuyến khảo sát trong LEZ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; font: 14px system-ui, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  #panel { position: absolute; z-index: 1000; top: 10px; right: 10px; width: 290px; max-height: 92%; overflow: auto;
+           background: #fff; padding: 10px 12px; border-radius: 8px; box-shadow: 0 1px 8px rgba(0,0,0,.3); }
+  #panel h3 { margin: 0 0 6px; font-size: 15px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 3px 0; cursor: pointer; }
+  .sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+  .meta { color: #666; font-size: 12px; }
+  textarea { width: 100%; box-sizing: border-box; height: 64px; font: 12px monospace; }
+  button { margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <h3>Tuyến khảo sát (xe máy, một cấp đường mỗi tuyến)</h3>
+  <div id="list">Đang tải…</div>
+  <hr>
+  <div class="meta">Dán toạ độ "lat, lon" (mỗi điểm một dòng) để đánh dấu lên bản đồ:</div>
+  <textarea id="pts" placeholder="10.77122, 106.69561"></textarea><br>
+  <button id="go">Vẽ điểm</button> <button id="clr">Xoá điểm</button>
+</div>
+<script>
+const COLORS = { primary: "#c0392b", secondary: "#e67e22", tertiary: "#e6b800", residential: "#1E7B5A", service: "#2a6fdb" };
+const map = L.map("map").setView([10.778, 106.70], 14);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+fetch("../lez").then(r => r.json()).then(g => L.geoJSON(g, { style: { color: "#888", weight: 1.5, fill: false, dashArray: "4 4" } }).addTo(map));
+
+const layers = {};
+const gm = (lat, lon) => `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+fetch("routes").then(r => r.json()).then(fc => {
+  const list = document.getElementById("list"); list.innerHTML = "";
+  const ids = [...new Set(fc.features.map(f => f.properties.id))];
+  for (const id of ids) {
+    const line = fc.features.find(f => f.properties.id === id && f.geometry.type === "LineString");
+    const pts = fc.features.filter(f => f.properties.id === id && f.geometry.type === "Point");
+    const color = COLORS[line.properties.cap] || "#333";
+    const g = L.layerGroup();
+    const [A, B] = ["start", "end"].map(k => pts.find(p => p.properties.point === k).geometry.coordinates);
+    const links = `<a href="${gm(A[1], A[0])}" target="_blank">A trong Google Maps</a> · <a href="${gm(B[1], B[0])}" target="_blank">B trong Google Maps</a>`;
+    const pl = L.geoJSON(line, { style: { color, weight: 5, opacity: .9 } })
+      .bindPopup(`<b>${id}</b><br>${line.properties.dai_m} m, ${line.properties.den} đèn<br>${links}<br>${line.properties.duong.join(" → ")}`);
+    g.addLayer(pl);
+    for (const p of pts) {
+      const [lon, lat] = p.geometry.coordinates;
+      g.addLayer(L.circleMarker([lat, lon], { radius: p.properties.point === "start" ? 8 : 6, color: "#10241E", fillColor: p.properties.point === "start" ? color : "#10241E", fillOpacity: 1, weight: 2 })
+        .bindPopup(`${id} · ${p.properties.point === "start" ? "đầu (A)" : "cuối (B)"}<br>${lat.toFixed(5)}, ${lon.toFixed(5)}<br><a href="${gm(lat, lon)}" target="_blank">Mở trong Google Maps</a>`));
+    }
+    g.addTo(map); layers[id] = g;
+    const row = document.createElement("label"); row.className = "row";
+    row.innerHTML = `<input type="checkbox" checked><span class="sw" style="background:${color}"></span><span><b>${id}</b> <span class="meta">${line.properties.dai_m} m · ${line.properties.den} đèn</span><br><span class="meta"><a href="${gm(A[1], A[0])}" target="_blank">A</a> · <a href="${gm(B[1], B[0])}" target="_blank">B</a> (Google Maps)</span></span>`;
+    row.querySelector("input").onchange = e => e.target.checked ? g.addTo(map) : map.removeLayer(g);
+    row.onclick = e => { if (e.target.tagName !== "INPUT" && e.target.tagName !== "A") map.fitBounds(pl.getBounds()); };
+    list.appendChild(row);
+  }
+}).catch(() => { document.getElementById("list").textContent = "Chưa có tuyến (chạy build_routes.py)."; });
+
+const user = L.layerGroup().addTo(map);
+document.getElementById("go").onclick = () => {
+  user.clearLayers(); const b = [];
+  document.getElementById("pts").value.split("\n").forEach((ln, i) => {
+    const m = ln.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/); if (!m) return;
+    const ll = [parseFloat(m[1]), parseFloat(m[2])]; b.push(ll);
+    L.marker(ll).bindTooltip(String(i + 1), { permanent: true, direction: "top" }).addTo(user);
+  });
+  if (b.length) map.fitBounds(b, { maxZoom: 17, padding: [40, 40] });
+};
+document.getElementById("clr").onclick = () => user.clearLayers();
+</script>
+</body>
+</html>

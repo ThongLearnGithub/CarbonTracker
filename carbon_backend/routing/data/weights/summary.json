@@ -3,19 +3,27 @@
   "network_means_lcc": {
     "motorcycle_petrol/offpeak": {
       "mean_speed_kmh": 17.4,
-      "mean_co2_g_per_km": 83.0
+      "mean_co2_g_per_km": 86.7
     },
     "motorcycle_petrol/peak": {
       "mean_speed_kmh": 13.2,
-      "mean_co2_g_per_km": 95.2
+      "mean_co2_g_per_km": 99.5
     },
     "car_petrol/offpeak": {
       "mean_speed_kmh": 13.2,
-      "mean_co2_g_per_km": 206.0
+      "mean_co2_g_per_km": 215.1
     },
     "car_petrol/peak": {
       "mean_speed_kmh": 9.2,
-      "mean_co2_g_per_km": 234.9
+      "mean_co2_g_per_km": 245.3
+    },
+    "car_electric/offpeak": {
+      "mean_speed_kmh": 13.2,
+      "mean_co2_g_per_km": 126.3
+    },
+    "car_electric/peak": {
+      "mean_speed_kmh": 9.2,
+      "mean_co2_g_per_km": 147.3
     },
     "motorcycle_electric/offpeak": {
       "mean_speed_kmh": 17.4,

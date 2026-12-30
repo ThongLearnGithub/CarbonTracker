@@ -8,11 +8,11 @@ import shapely
 from scipy.spatial import cKDTree
 
 from . import algorithms as alg
-from .model import edge_weights, load_config, load_edges, load_nodes, slot_for_time
+from .model import (cold_start_g, edge_weights, load_config, load_edges, load_nodes, route_mean_speed_co2_g,
+                    slot_for_time)
 
 ALGORITHMS = ("pareto", "fastest", "greenest", "shortest", "yen", "csp")
-M_PER_DEG = 111_320.0
-MAX_SNAP_M = 300
+M_PER_DEG = 111_320.0  # geometry constant, not a tunable
 
 
 class RoutingError(ValueError):
@@ -48,18 +48,21 @@ class RoutingEngine:
         tree, ids, xy = self.trees[mode]
         d, i = tree.query((lon * self.coslat, lat))
         meters = d * M_PER_DEG
-        if meters > MAX_SNAP_M:
+        if meters > self.cfg["engine"]["max_snap_m"]:
             raise RoutingError(f"point ({lat:.6f}, {lon:.6f}) is {meters:.0f} m from the nearest road usable by "
                                f"{mode}; the graph only covers the LEZ + 1 km buffer")
         return ids[i], round(meters, 1), (xy[i][1], xy[i][0] / self.coslat)
 
-    def route(self, origin, destination, vehicle, depart_at=None, slot=None, algorithm="pareto", k=3,
-              max_extra_time=0.2):
+    def route(self, origin, destination, vehicle, depart_at=None, slot=None, algorithm="pareto", k=None,
+              max_extra_time=None):
+        engine = self.cfg["engine"]
+        k = engine["default_k"] if k is None else k
+        max_extra_time = engine["default_max_extra_time"] if max_extra_time is None else max_extra_time
         if vehicle not in self.cfg["profiles"]:
             raise RoutingError(f"unknown vehicle '{vehicle}', expected one of {list(self.cfg['profiles'])}")
         if algorithm not in ALGORITHMS:
             raise RoutingError(f"unknown algorithm '{algorithm}', expected one of {list(ALGORITHMS)}")
-        slot = slot or slot_for_time(self.cfg, depart_at or "10:30")
+        slot = slot or slot_for_time(self.cfg, depart_at or engine["default_depart"])
         if slot not in self.cfg["slots"]:
             raise RoutingError(f"unknown slot '{slot}', expected one of {list(self.cfg['slots'])}")
         profile = self.cfg["profiles"][vehicle]
@@ -105,10 +108,14 @@ class RoutingEngine:
                 continue
             seen.add(tuple(p))
             pt, pc, pd = alg.path_cost(p, t), alg.path_cost(p, c), alg.path_cost(p, self.length)
+            cold = cold_start_g(self.cfg, vehicle, pd, pt)
             routes.append({
                 "label": label,
                 "time_min": round(pt / 60, 2),
-                "co2_g": round(pc, 1),
+                "co2_g": round(pc, 1),  # sum over edges (the optimised objective), incl. K_slope, K_load, AC
+                "co2_cold_start_g": round(cold, 1),  # per trip, identical for every route of one OD
+                "co2_total_g": round(pc + cold, 1),
+                "co2_route_mean_speed_g": round(route_mean_speed_co2_g(self.cfg, vehicle, pd, pt), 1),  # link aggregation
                 "distance_km": round(pd / 1000, 3),
                 "extra_time_min": round((pt - base_t) / 60, 2),
                 "co2_saving_pct": round(100 * (base_c - pc) / base_c, 1) if base_c else 0.0,

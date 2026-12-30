@@ -4,7 +4,7 @@ Model (all parameters in config/weights_model.json)
   * running speed v = off-peak speed of the highway class, capped by OSM maxspeed, x peak factor at peak;
   * t = length / v + n_signals x signal delay;
   * c = length x CO2/km(v_avg), v_avg = length / t (so waiting at signals raises CO2/km);
-    petrol: COPERT energy curve (EMEP/EEA) x 69.3 g CO2/MJ; electric: Wh/km x grid factor; bicycle/foot: 0.
+    petrol: COPERT energy curve (EMEP/EEA) x 72.37 g CO2/MJ; electric: Wh/km x grid factor; bicycle/foot: 0.
 
 Input : data/graph/edges.csv, config/weights_model.json
 Output: data/weights/edge_weights.csv  (edge_id, t_<profile>_<slot> [s], co2_<profile>_<slot> [g];
@@ -24,7 +24,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # carbon_backend
 from routing.model import WEIGHTS, co2_g_per_km, edge_weights, load_config, load_edges
 
-SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]  # categorical slots 1-3
+SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#8a5cd6"]  # categorical slots 1-4
 
 
 def main():

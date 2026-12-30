@@ -1,7 +1,7 @@
 import json
 from functools import lru_cache
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from app.api.deps import RoutingEngineDep
@@ -52,6 +52,28 @@ def routes(req: RouteRequest, engine: RoutingEngineDep):
         k=req.k,
         max_extra_time=req.max_extra_time,
     )
+
+
+@router.get("/survey/routes")
+def survey_routes():
+    """Field-survey routes (routing/data/survey/routes.json, built by build_routes.py) as GeoJSON."""
+    path = ROOT / "data" / "survey" / "routes.json"
+    if not path.exists():
+        raise HTTPException(404, "survey routes not built; run routing/data/survey/build_routes.py")
+    features = []
+    for r in json.loads(path.read_text(encoding="utf-8")):
+        props = {k: r[k] for k in ("id", "cap", "dai_m", "den", "so_canh", "duong")}
+        features.append({"type": "Feature", "properties": props,
+                         "geometry": {"type": "LineString", "coordinates": r["coords"]}})
+        for kind in ("start", "end"):
+            features.append({"type": "Feature", "properties": {"id": r["id"], "cap": r["cap"], "point": kind},
+                              "geometry": {"type": "Point", "coordinates": [r[kind]["lon"], r[kind]["lat"]]}})
+    return {"type": "FeatureCollection", "features": features}
+
+
+@router.get("/survey/map", include_in_schema=False)
+def survey_map():
+    return FileResponse(ROOT / "static" / "survey.html")
 
 
 @router.get("/map", include_in_schema=False)

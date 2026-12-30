@@ -57,7 +57,6 @@ routing\pipeline\00_export_sources.cmd                               # needs QGI
 .\.venv\Scripts\python.exe routing\pipeline\02_extract_osm.py         # -> data/osm/lez_buffer_1km.osm(.pbf), ~4 min
 .\.venv\Scripts\python.exe routing\pipeline\03_build_graph.py         # -> data/graph/*, ~1 min
 .\.venv\Scripts\python.exe routing\pipeline\04_edge_weights.py        # -> data/weights/*, seconds
-.\.venv\Scripts\python.exe routing\pipeline\05_validation_sample.py   # -> data/validation/google_check.xlsx
 ```
 
 `data/osm/`, `data/graph/edges.geojson` and `data/weights/edge_weights.csv` are not in Git (large, rebuilt by
@@ -136,10 +135,29 @@ the next step (speed model); `highway`, `maxspeed`, `lanes` and `n_signals` are 
 Every edge gets a travel time `t` (s) and CO₂ `c` (g) per **vehicle profile × time slot**. All parameters are
 in `config/weights_model.json`; speeds, peak factors and signal delays are **assumptions until calibrated**.
 
+Full CO₂ formula (all terms implemented; a term is **off when its config value is 0, ratio 1**):
+
+```
+CO2_trip = Σᵢ [ Lᵢ · EF_fleet(vᵢ) · K_slopeᵢ · K_load + ACᵢ ] + C_cold
+EF(v)    = EC(v) · g_CO2/MJ,   EC(v) = (αv²+βv+γ+δ/v)/(εv²+ζv+η)·(1−RF)      (COPERT, v clipped to [v_min, v_max])
+EF_fleet = Σₖ wₖ EFₖ(v) / Σ wₖ                      (optional profile.fleet)
+C_cold   = β · L_trip · EF(v_trip) · (r_cold − 1)   (per trip, same for all routes of one OD)
+```
+
+`vᵢ` is the edge's average speed **including** waiting (`measured_vtb_kmh`, or running speed + signal delay).
+The API returns `co2_g` (edge sum, the optimised objective), `co2_cold_start_g`, `co2_total_g` and
+`co2_route_mean_speed_g` (link-aggregated: ΣL · EF(ΣL/Σt)). Slope needs an optional `slope_pct` column in
+`data/graph/edges.csv` (none yet; absent = flat). Parameters: `corrections` in the config.
+
+Where to edit in that file: `constants` (fuel g CO₂/MJ, grid kg CO₂/kWh; profiles point to them with `fuel` /
+`uses_grid`), `speeds_kmh`, `peak_factor`, `signal_delay_s`, `peak_hours`, `engine` (snap distance, default
+departure time, default k and CSP extra-time bound for the API). The COPERT coefficients sit inside each profile.
+
 | Profile | Graph mode | CO₂ model |
 |---|---|---|
 | `motorcycle_petrol` | motorcycle | COPERT energy curve, L-category 4-stroke <250 cm³, Euro 2 (VN level 2) |
 | `car_petrol` | car | COPERT energy curve, passenger car petrol Small, Euro 5 PFI (VN level 5) |
+| `car_electric` | car | COPERT electricity curve, passenger car battery-electric Small, Euro 6 (MJ/km) / 3.6 × grid 0.6592 kg CO₂/kWh |
 | `motorcycle_electric` | motorcycle | 25 Wh/km (assumption) × grid 0.6592 kg CO₂/kWh (VN 2023) |
 | `bicycle`, `foot` | bicycle, foot | 0 (time only) |
 
@@ -151,7 +169,7 @@ Time slots: `offpeak` (10:00–15:00) and `peak` (17:00–19:00).
 - `c = length × CO₂/km(v_avg)` with `v_avg = length / t`, so waiting at signals raises CO₂ per km.
   COPERT: `EC = (αv² + βv + γ + δ/v) / (εv² + ζv + η) × (1 − RF)` in MJ/km, coefficients from the
   EMEP/EEA Guidebook 2023 (v2026) chapter 1.A.3.b.i-iv Appendix 4 (`HOT_EMISSIONS_PARAMETERS`, pollutant `EC`);
-  CO₂ = EC × 69.3 g/MJ (IPCC 2006 motor gasoline). Speed is clamped to the curve's validity range
+  CO₂ = EC × 72.37 g/MJ (EMEP/EEA Table 3-12, petrol: 3.168 kg CO₂/kg ÷ 43.774 MJ/kg). Speed is clamped to the curve's validity range
   (motorcycle 10–100 km/h, car 5–130 km/h).
 - Caveat: COPERT curves are fitted on trip-average speeds; applying them per edge is the usual eco-routing
   approximation. Cold starts are not modelled.
@@ -161,20 +179,6 @@ Time slots: `offpeak` (10:00–15:00) and `peak` (17:00–19:00).
 | `data/weights/edge_weights.csv` | `edge_id, t_<profile>_<slot>, co2_<profile>_<slot>`; empty where the mode may not use the edge |
 | `data/weights/summary.json` | length-weighted network mean speed and CO₂/km per profile and slot |
 | `data/weights/co2_curves.png` | CO₂ per km against speed for the three motor profiles |
-
-## Google Maps check (`05_validation_sample.py`)
-
-40 origin/destination pairs inside the LEZ (stratified: Q1–Q3, Q1–Thủ Thiêm, Q3–Thủ Thiêm, and within each
-zone; 1–6 km apart; seed 2026), routed by the model's fastest path for `motorcycle_petrol` in both slots.
-`google_check.xlsx` has one row per pair with a Google Maps link and yellow columns for the times and
-distances read **by hand** from Google Maps (motorbike mode, "Depart at" a Tuesday 10:30 and 17:30).
-Every 4th pair (10 pairs, `test`) is held out: it is not used to fit the speeds, only to report the error.
-
-| File | Content |
-|---|---|
-| `data/validation/google_check.xlsx` | sheet `Huong dan` (instructions), sheet `Kiem tra` (fill in) |
-| `data/validation/od_pairs.csv` | pairs with model minutes, km and CO₂ per slot |
-| `data/validation/model_routes.geojson` | model routes (QGIS; filter by `id`, `slot`) |
 
 ## Routing API (`../app/api/routes/routing.py`)
 
@@ -187,6 +191,8 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - http://127.0.0.1:8000/routing/map – test map: click origin and destination, pick vehicle / time slot / algorithm,
   compare the routes; the "Google Maps" button opens the same two points in Google Maps. A query can be linked
   directly: `/routing/map?o=10.779,106.687&d=10.770,106.720&algorithm=pareto&k=3`.
+- http://127.0.0.1:8000/routing/survey/map – field-survey routes on a map (`GET /routing/survey/routes` is the GeoJSON);
+  built by `data/survey/build_routes.py`. Paste `lat, lon` lines in the side panel to mark points.
 - http://127.0.0.1:8000/docs – Swagger UI (tag `routing`).
 - `GET /routing/meta` (vehicles, slots, algorithms), `GET /routing/lez` (zones), `GET /routing/health`.
 - The graph and all weights are built in memory at start-up (~2 s) from `data/graph/` and
@@ -202,7 +208,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 | Field | Values |
 |---|---|
-| `vehicle` | `motorcycle_petrol`, `car_petrol`, `motorcycle_electric`, `bicycle`, `foot` |
+| `vehicle` | `motorcycle_petrol`, `car_petrol`, `car_electric`, `motorcycle_electric`, `bicycle`, `foot` |
 | `depart_at` / `slot` | `HH:MM` → `peak` inside 07:00–09:00 or 16:30–19:00, else `offpeak`; or give `slot` directly |
 | `algorithm` | `pareto` (default), `fastest`, `greenest`, `shortest`, `yen`, `csp` |
 | `k` | routes returned by `pareto` / `yen` (1–10) |

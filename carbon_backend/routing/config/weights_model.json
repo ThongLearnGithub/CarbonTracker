@@ -1,5 +1,5 @@
 {
-  "_about": "Edge weight model (time t, CO2 c) used by scripts/04_edge_weights.py. Speeds, peak factors and signal delays are ASSUMPTIONS to be calibrated against Google Maps (data/validation). Energy curves come from EMEP/EEA.",
+  "_about": "Edge weight model (time t, CO2 c) used by scripts/04_edge_weights.py. Speeds, peak factors and signal delays are ASSUMPTIONS (no published per-road-class speed data for HCMC); they are checked by sensitivity analysis. Energy curves come from EMEP/EEA.",
 
   "slots": {
     "offpeak": {"label": "Thấp điểm 10:00-15:00", "depart": "10:30"},
@@ -7,6 +7,43 @@
   },
   "_peak_hours_about": "API: a departure time inside one of these windows uses the 'peak' weights, otherwise 'offpeak'.",
   "peak_hours": [["07:00", "09:00"], ["16:30", "19:00"]],
+
+  "_constants_about": "Shared CO2 constants. A profile points to them with energy.fuel (key of fuel_co2_g_per_mj) or energy.uses_grid=true; load_config() copies the value into the profile. Edit the number here once.",
+  "constants": {
+    "fuel_co2_g_per_mj": {
+      "petrol": {
+        "value": 72.37,
+        "source": "EMEP/EEA Guidebook 2023 (v2026), 1.A.3.b.i-iv Table 3-12 p.23, petrol: 3.168 kg CO2/kg fuel / 43.774 MJ/kg = 72.37 g CO2/MJ"
+      }
+    },
+    "grid_kg_co2_per_kwh": {
+      "value": 0.6592,
+      "source": "Vietnam grid emission factor 2023 (Cuc Bien doi khi hau, Bo TN&MT, Cong van 1726/BDKH-PTCBT). Check for a newer official value."
+    }
+  },
+
+  "_corrections_about": "CO2 terms beyond hot-running EF(v). Each is NEUTRAL when its value is 0 (or ratio 1): put 0 where there is no data, a real number once measured. Full formula: CO2_trip = sum_i [ L_i * EF_fleet(v_i) * K_slope_i * K_load + AC_i ] + C_cold.  K_slope_i = 1 + gradient_k_up_per_pct * max(s_i,0) + gradient_k_down_per_pct * min(s_i,0), s_i = edges.csv column slope_pct in % (column absent = flat).  K_load = 1 + load_k * load_payload_ratio (payload_ratio = extra mass / vehicle mass).  AC_i = ac_power_kw * t_i / 1000 / eta * g_per_MJ (eta = ac_engine_efficiency for fuel, 1 for battery).  C_cold = cold_start_beta * L_trip * EF(v_trip) * (cold_start_ratio - 1), beta = share of the trip driven cold (EMEP/COPERT formula in ambient temperature and trip length), ratio = e_cold / e_hot.  Fleet mix: optional profile.fleet = [{weight, energy}, ...] gives EF_fleet = sum w_k EF_k / sum w_k (e.g. Euro classes); absent = the single profile.energy.  corrections.profile_overrides.<profile> overrides default for one vehicle.",
+  "corrections": {
+    "default": {
+      "gradient_k_up_per_pct": 0,
+      "gradient_k_down_per_pct": 0,
+      "load_k": 0,
+      "load_payload_ratio": 0,
+      "ac_power_kw": 0,
+      "ac_engine_efficiency": 0.25,
+      "cold_start_beta": 0,
+      "cold_start_ratio": 1
+    },
+    "profile_overrides": {}
+  },
+
+  "_engine_about": "Routing API behaviour (service.py), not the weight model.",
+  "engine": {
+    "max_snap_m": 300,
+    "default_depart": "10:30",
+    "default_k": 3,
+    "default_max_extra_time": 0.2
+  },
 
   "profiles": {
     "motorcycle_petrol": {
@@ -18,8 +55,7 @@
         "alpha": 0.000875594087133633, "beta": 0.00495744662961106, "gamma": 3.48663587044785,
         "delta": -16.9869021694623, "epsilon": -0.000571100057676655, "zita": 0.173075507667523,
         "hta": -0.474584416356652, "reduction_factor": 0, "v_min": 10, "v_max": 100,
-        "co2_g_per_mj": 69.3,
-        "co2_source": "IPCC 2006 Guidelines Vol.2 Table 3.2.1, motor gasoline 69 300 kg CO2/TJ"
+        "fuel": "petrol"
       }
     },
     "car_petrol": {
@@ -31,8 +67,19 @@
         "alpha": 0.00479738739563609, "beta": -0.253329624090869, "gamma": 20.9516093226689,
         "delta": 2.54117379920738e-13, "epsilon": 0.000800882509437353, "zita": 0.0913287072165368,
         "hta": 3.51264258525147, "reduction_factor": 0.19386332306312268, "v_min": 5, "v_max": 130,
-        "co2_g_per_mj": 69.3,
-        "co2_source": "IPCC 2006 Guidelines Vol.2 Table 3.2.1, motor gasoline 69 300 kg CO2/TJ"
+        "fuel": "petrol"
+      }
+    },
+    "car_electric": {
+      "label": "Ô tô điện hạng nhỏ (Small, Euro 6, pin)",
+      "graph_mode": "car", "speed_class": "car",
+      "energy": {
+        "type": "copert",
+        "source": "EMEP/EEA Guidebook 2023 (v2026), 1.A.3.b.i-iv Appendix 4, HOT_EMISSIONS_PARAMETERS: Passenger Cars / Battery electric / Small / Euro 6 d/e / EC (MJ electricity per km; confirm whether charging loss is included)",
+        "alpha": 3635688.10191646, "beta": 156481167.6213405, "gamma": 9870603965.439905,
+        "delta": 1638783153.2615104, "epsilon": -15905.98759371512, "zita": 4431187.310044907,
+        "hta": 20232179.2116574, "reduction_factor": 0.9958668197474168, "v_min": 5, "v_max": 130,
+        "uses_grid": true
       }
     },
     "motorcycle_electric": {
@@ -42,8 +89,7 @@
         "type": "electric",
         "wh_per_km": 25,
         "wh_source": "ASSUMPTION: ~17 Wh/km from a 3.5 kWh / ~200 km scooter spec, +30% real-world, +15% charging loss. Verify.",
-        "grid_kg_co2_per_kwh": 0.6592,
-        "grid_source": "Vietnam grid emission factor 2023 (Cục Biến đổi khí hậu, Bộ TN&MT). Check for a newer official value."
+        "uses_grid": true
       }
     },
     "bicycle": {"label": "Xe đạp", "graph_mode": "bicycle", "speed_class": "bicycle", "energy": null},
@@ -64,6 +110,25 @@
     },
     "bicycle": {"default": 13, "service": 11, "living_street": 10, "residential": 12, "steps": 2},
     "foot":    {"default": 4.8, "steps": 2.0}
+  },
+
+  "_measured_about": "FIELD-MEASURED average speed v_avg (km/h) per highway class, GPS-app, INCLUDING signal waiting and congestion of that slot. If a table exists for (speed_class, slot), travel time = length / v_avg and speeds_kmh, peak_factor and signal_delay_s are NOT used for that speed_class and slot (otherwise waiting would be counted twice). CO2 = EF(v_avg) as before. Classes not measured use measured_fallback (class -> measured class). Missing table = old assumption model.",
+  "measured_vtb_kmh": {
+    "motorcycle": {
+      "peak":    {"primary": 11, "secondary": 18, "tertiary": 32, "residential": 19, "service": 10},
+      "offpeak": {"primary": 15, "secondary": 28, "tertiary": 32, "residential": 18, "service": 10}
+    },
+    "car": {
+      "_note": "NOT measured per class: one car run only (Dien Bien Phu - CMT8, primary, off-peak, 15 km/h = motorcycle value). The car is assumed to have the same v_avg as the motorcycle.",
+      "peak":    {"primary": 11, "secondary": 18, "tertiary": 32, "residential": 19, "service": 10},
+      "offpeak": {"primary": 15, "secondary": 28, "tertiary": 32, "residential": 18, "service": 10}
+    }
+  },
+  "measured_fallback": {
+    "trunk": "primary", "trunk_link": "primary", "primary_link": "primary",
+    "secondary_link": "secondary", "tertiary_link": "tertiary",
+    "unclassified": "residential", "road": "residential", "living_street": "residential",
+    "track": "service", "default": "service"
   },
 
   "major_roads": ["trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link"],
